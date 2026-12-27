@@ -1,0 +1,22 @@
+{
+  "name": "span-ceiling",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "Which latency improvements can make it through a parallel join? A pinned Knolo lab with a recomputable ceiling.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test.mjs evidence.test.mjs && node lab.mjs --check-html",
+    "verify": "node replay.mjs",
+    "lab": "node lab.mjs",
+    "build": "node replay.mjs --build"
+  },
+  "dependencies": {
+    "@knolo/box": "0.1.2",
+    "@knolo/cli": "6.2.11",
+    "@knolo/mcp": "0.2.4"
+  }
+}

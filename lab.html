@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Span Ceiling · A latency lab</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.55 system-ui,sans-serif;margin:0;background:#f7f7f1;color:#152e32}
+main{width:min(1080px,92vw);margin:auto;padding:36px 0}header,footer,.row,nav,.controls{display:flex;gap:14px;justify-content:space-between;align-items:center;flex-wrap:wrap}header,footer{font-size:13px;color:#465d60}header{border-bottom:1px solid #ccd5cf;padding-bottom:18px}header b{letter-spacing:.14em;color:#143f3e}header b:before{content:"";display:inline-block;vertical-align:middle;width:21px;height:16px;background:linear-gradient(90deg,#146f65 33%,transparent 33% 40%,#146f65 40% 66%,transparent 66% 73%,#da713f 73%);margin-right:10px}
+h1{font-size:clamp(29px,4vw,52px);letter-spacing:-.05em;line-height:1.08;margin:33px 0 14px}p{max-width:77ch;margin:8px 0;color:#40565a}button{background:white;padding:9px 15px;border-radius:8px;font:inherit;font-size:13px;color:#183a38;border:1px solid #becdc8;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid #c3612d;outline-offset:2px}button:hover{border-color:#146f65}.controls{margin:27px 0;background:#e7ece4;padding:18px;border-radius:11px;gap:16px}.slider{flex:1;min-width:165px;display:flex;align-items:center;gap:10px}input{width:100%;accent-color:#116f62}.num,output,.time,.scale{font-family:ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}output{font-size:20px;font-weight:600;color:#106b5b}nav{flex-wrap:nowrap;gap:12px}.tile{flex:1;text-align:left;padding:15px 19px;border:1px solid #cad5ce;border-radius:12px;line-height:1.5}.tile[aria-pressed=true]{background:#153e3e;color:#fff;border-color:#153e3e}.tile b{font-size:16px}.tile strong{display:block;font-size:30px;letter-spacing:-1px;margin-top:4px}.tile small{font-size:13px}.tile[aria-pressed=true] small{color:#b2e7d8}
+section{background:white;border:1px solid #d0dbd4;border-radius:12px;margin:15px 0;padding:24px}
+h2{margin:0;font-size:22px;letter-spacing:-.5px}small,.note{color:#466063;font-size:13px}
+.key{display:inline-flex;gap:6px;align-items:center;margin-left:12px}.key:before{content:"";border-radius:3px;width:11px;height:11px;background:#c6d3d6}.key.new:before{background:#137967}.key.rank:before{background:#c7592e}
+.graph{margin:22px 0 14px}.line{display:grid;grid-template-columns:83px 1fr 76px;gap:12px;align-items:center;margin-bottom:12px}.track{height:40px;background:repeating-linear-gradient(90deg,#edf1ef 0 1px,transparent 1px 25%);border-right:1px solid #e1e7e3;position:relative}.bar{height:14px;border-radius:3px;position:absolute;min-width:1px;top:3px;background:#c6d3d6}.bar.now{background:#137967;top:21px}.bar.hot{background:#c7592e}.scale{display:flex;justify-content:space-between;margin:0 87px 12px 95px;font-size:11px;color:#59716f}
+.time{text-align:right;font-size:13px;font-weight:600}.explain{display:grid;grid-template-columns:1fr 1fr;gap:15px;padding-top:13px;border-top:1px solid #d6e1da}.explain p{font-size:14px}.eyebrow{font-size:11px;letter-spacing:.1em;color:#435b5a;font-weight:700}footer{margin-top:15px}.detail{font-size:14px;margin-bottom:0}code{font-size:13px}button#knee{color:#136454}button#knee:hover{background:#f0faf3}
+@media(max-width:680px){main{padding:15px 0}.controls{gap:11px;margin:15px 0}nav{gap:5px}.tile{padding:10px 6px}.tile strong{font-size:20px}.tile b{font-size:13px}.tile small{font-size:11px}.row{gap:7px}.key{margin-left:0;margin-right:10px}section{padding:15px}.explain{grid-template-columns:1fr;gap:5px}.line{grid-template-columns:55px 1fr 48px;gap:6px;font-size:13px}.scale{margin:0 54px 10px 61px}.time{font-size:11px}h2{font-size:19px}.slider{flex-basis:100%}header{padding-bottom:10px;gap:4px}h1{margin-top:17px}}
+</style></head>
+<body><main>
+<header><b>SPAN CEILING</b><span>Offline lab · Synthetic timings · All times in ms</span></header>
+<h1>How much time did we really save?</h1>
+<p>Make one stage faster. Keep the same four durations in all three batches. Only the order of dependencies changes. Select a batch to see why the savings differ.</p>
+<div class="controls"><label for="range">Rank duration &nbsp; 80 → <output for="range" id="duration">20</output> ms</label>
+<div class="slider"><small>0</small><input id="range" type="range" min="0" max="80" value="20"><small>80</small></div><button id="knee">Jump to knee</button><button id="reset">Reset to 20</button></div>
+<nav aria-label="Choose dependencies" id="choices"></nav>
+<section>
+<div class="row"><h2 id="heading"></h2><small><span class="key">Before</span><span class="key new">After</span><span class="key rank">Rank after</span></small></div>
+<p class="detail" id="shape"></p>
+<div class="graph"><div id="ticks" class="scale"></div><div id="lines"></div></div>
+<div class="explain"><div><span class="eyebrow">ONE LONGEST PATH AFTER THE CHANGE</span><p id="path"></p></div><div><span class="eyebrow">WHERE TO STOP</span><p id="why"></p></div></div>
+</section>
+<div id="scope" role="status" class="note"></div>
+<footer><span>All predecessors must finish. All sinks count. No queueing or worker limits.</span><span>Recompute with <code id="command"></code></span></footer>
+</main><script>
+'use strict';
+// SPDX-License-Identifier: Apache-2.0
+
+const forbidden = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype']);
+
+function check(ok, message) {
+  if (!ok) throw new TypeError(message);
+}
+
+function record(value, keys) {
+  check(value && typeof value === 'object' &&
+    [null, Object.prototype].includes(Object.getPrototypeOf(value)) &&
+    Reflect.ownKeys(value).length === keys.length &&
+    keys.every(key => Object.hasOwn(Object.getOwnPropertyDescriptor(value, key) ?? {}, 'value')),
+    'Expected a plain data record with fields ' + keys.join(', '));
+}
+
+function identifier(id) {
+  check(typeof id === 'string' && id.length > 0 && id.length <= 128 &&
+    id.trim() === id && !forbidden.has(id), 'Invalid stage ID');
+}
+
+function duration(ms) {
+  check(Number.isInteger(ms) && ms >= 0 && ms <= 1_000_000_000, 'Invalid milliseconds');
+}
+
+/**
+ * Schedule all stages with unlimited workers. reducedMs is the replacement
+ * duration. IDs compare by UTF-16 code units. Input is decoded JS data, so
+ * duplicate JSON field names must be rejected by the caller before decoding.
+ * At most 4096 stages and 32768 edges. Time and space are O(V + E).
+ */
+function analyze(spec) {
+  record(spec, ['target', 'reducedMs', 'stages']);
+  const {target, reducedMs, stages} = spec;
+  identifier(target);
+  duration(reducedMs);
+  check(Array.isArray(stages) && stages.length > 0 && stages.length <= 4096,
+    'Expected 1 to 4096 stages');
+  const nodes = new Map();
+  let edges = 0;
+  for (const stage of stages) {
+    record(stage, ['id', 'ms', 'after']);
+    const {id, ms, after} = stage;
+    identifier(id);
+    duration(ms);
+    check(!nodes.has(id), 'Duplicate stage');
+    check(Array.isArray(after) && after.length < stages.length &&
+      (edges += after.length) <= 32768, 'Invalid or excessive dependencies');
+    nodes.set(id, {id, ms, next: [], pending: after.length, source: !after.length});
+  }
+  const focus = nodes.get(target);
+  check(focus && reducedMs <= focus.ms, 'Unknown target or increased duration');
+  const order = [];
+  for (const {id, after} of stages) {
+    const node = nodes.get(id);
+    if (node.source) order.push(node);
+    const seen = new Set();
+    for (const key of after) {
+      identifier(key);
+      check(nodes.has(key) && !seen.has(key), 'Unknown or duplicate predecessor');
+      seen.add(key);
+      nodes.get(key).next.push(node);
+    }
+  }
+  for (const node of order) {
+    for (const child of node.next) if (--child.pending === 0) order.push(child);
+  }
+  check(order.length === nodes.size, 'Dependency cycle');
+
+  function schedule(ms) {
+    for (const node of order) node.start = 0;
+    for (const node of order) {
+      node.end = node.start + (node === focus ? ms : node.ms);
+      for (const child of node.next) child.start = Math.max(child.start, node.end);
+    }
+  }
+
+  // Distinct successors have distinct first IDs, so comparing tied suffixes
+  // only needs one ID comparison, even for zero-duration stages.
+  function better(a, b) {
+    return !b || a.span > b.span || (a.span === b.span && a.id < b.id);
+  }
+  function critical(ms) {
+    let root;
+    for (let i = order.length - 1; i >= 0; i--) {
+      const node = order[i];
+      let best;
+      for (const child of node.next) if (better(child, best)) best = child;
+      node.link = best;
+      node.span = (node === focus ? ms : node.ms) + (best?.span ?? 0);
+      if (node.source && better(node, root)) root = node;
+    }
+    const path = [];
+    for (let p = root; p; p = p.link) path.push(p.id);
+    return {span: root.span, path};
+  }
+
+  schedule(focus.ms);
+  const rows = Array.from(nodes.values(), n => ({id: n.id, startMs: n.start, endMs: n.end}));
+  const {span: beforeMs, path: beforePath} = critical(focus.ms);
+  // Every path through the target gains exactly x when its duration rises
+  // from zero to x. All other paths stay constant.
+  const throughZero = focus.start + (focus.link?.span ?? 0);
+  const floorMs = critical(0).span;
+  const kneeMs = Math.max(0, Math.min(focus.ms, floorMs - throughZero));
+  schedule(reducedMs);
+  const {span: afterMs, path: afterPath} = critical(reducedMs);
+  for (const row of rows) {
+    const node = nodes.get(row.id);
+    row.newStartMs = node.start;
+    row.newEndMs = node.end;
+  }
+  return {beforeMs, afterMs, floorMs, savedMs: beforeMs - afterMs,
+    maxSavingMs: beforeMs - floorMs, kneeMs, beforePath, afterPath, rows};
+}
+
+const cards=[{"id":"serialchain","input":{"target":"rank","reducedMs":20,"stages":[{"id":"parse","ms":10,"after":[]},{"id":"rank","ms":80,"after":["parse"]},{"id":"fetch","ms":65,"after":["rank"]},{"id":"send","ms":5,"after":["fetch"]}]}},{"id":"forkjoin","input":{"target":"rank","reducedMs":20,"stages":[{"id":"parse","ms":10,"after":[]},{"id":"rank","ms":80,"after":["parse"]},{"id":"fetch","ms":65,"after":["parse"]},{"id":"send","ms":5,"after":["rank","fetch"]}]}},{"id":"tiedfinish","input":{"target":"rank","reducedMs":20,"stages":[{"id":"parse","ms":10,"after":[]},{"id":"rank","ms":80,"after":[]},{"id":"fetch","ms":65,"after":["parse"]},{"id":"send","ms":5,"after":["fetch"]}]}}];
+const $=id=>document.getElementById(id);
+const labels=['Serial','Fork / join','Tied outputs'];
+const shapes=['Parse → rank → fetch → send. Fetch waits for the ranking.','Parse starts two branches. Send waits until both rank and fetch finish.','Rank and the parse → fetch → send chain run independently. Both outputs are required.'];
+let selected=1;
+const buttons=labels.map((name,i)=>{
+ const b=document.createElement('button'); b.className='tile';
+ b.onclick=()=>{selected=i;render()}; $('choices').append(b);return b;
+});
+function render(){
+ const ms=Number($('range').value);$('duration').textContent=ms;
+ const runs=cards.map(c=>analyze({...c.input,reducedMs:ms}));
+ runs.forEach((r,i)=>{
+   const b=buttons[i];b.setAttribute('aria-pressed',String(i===selected));
+   b.innerHTML='<b>'+labels[i]+'</b><strong class="num">'+r.savedMs+' ms</strong><small>saved · '+r.beforeMs+' → '+r.afterMs+'</small>';
+ });
+ const r=runs[selected], total=r.beforeMs;
+ $('heading').textContent=labels[selected]+' · '+r.afterMs+' ms';
+ $('shape').textContent=shapes[selected];
+ $('ticks').innerHTML=[0,1,2,3,4].map(i=>'<span>'+total*i/4+'</span>').join('');
+ const bar=(a,b,cls)=>'<div class="bar '+cls+'" style="left:'+100*a/total+'%;width:'+100*(b-a)/total+'%"></div>';
+ $('lines').innerHTML=r.rows.map(row=>'<div class="line"><b>'+row.id+'</b><div class="track" role="img" aria-label="Before '+row.startMs+' to '+row.endMs+' ms, after '+row.newStartMs+' to '+row.newEndMs+' ms">'+bar(row.startMs,row.endMs,'')+bar(row.newStartMs,row.newEndMs,row.id==='rank'?'now hot':'now')+'</div><span class="time">'+row.newStartMs+'–'+row.newEndMs+'</span></div>').join('');
+ $('path').textContent=r.afterPath.join(' → ')+' · '+r.afterMs+' ms. '+(selected===1&&ms===65||selected===2&&ms===80?'There is a tie. ':'')+'Right labels show the new start and end times.';
+ $('why').textContent='The floor is '+r.floorMs+' ms. '+(selected===2?'Even a free rank stage saves nothing.':'At rank ≤ '+r.kneeMs+' ms, further work on rank alone saves nothing.')+' Remaining possible saving: '+(r.afterMs-r.floorMs)+' ms.';
+ $('scope').textContent=ms===20?'Published example · Run npm run verify to check the three portable receipts.':'What-if only · The receipts cover the 20 ms examples. This slider runs the model locally.';
+ $('command').textContent='node lab.mjs '+ms;
+ $('knee').onclick=()=>{$('range').value=r.kneeMs;render()};
+}
+$('range').oninput=render;$('reset').onclick=()=>{$('range').value=20;render()};render();
+</script></body></html>
